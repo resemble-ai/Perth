@@ -31,6 +31,7 @@ class PerthImplicitWatermarker(WatermarkerBase):
             self.perth_net = perth_net.to(device)
 
     def apply_watermark(self, signal, sample_rate, **_):
+        original_length = len(signal)
         change_rate = sample_rate != self.perth_net.hp.sample_rate
         signal = (
             resample(
@@ -42,6 +43,7 @@ class PerthImplicitWatermarker(WatermarkerBase):
 
         # split signal into magnitude and phase
         signal = _to_tensor(signal, self.perth_net.device)
+        model_length = signal.shape[-1]
         magspec, phase = self.perth_net.ap.signal_to_magphase(signal)
 
         # encode the watermark
@@ -50,15 +52,20 @@ class PerthImplicitWatermarker(WatermarkerBase):
         wm_magspec = wm_magspec[0]
 
         # assemble back into watermarked signal
-        wm_signal = self.perth_net.ap.magphase_to_signal(wm_magspec, phase)
+        wm_signal = self.perth_net.ap.magphase_to_signal(
+            wm_magspec, phase, length=model_length
+        )
         wm_signal = wm_signal.detach().cpu().numpy()
-        return (
-            resample(
+        if change_rate:
+            wm_signal = resample(
                 wm_signal, orig_sr=self.perth_net.hp.sample_rate, target_sr=sample_rate
             )
-            if change_rate
-            else wm_signal
-        )
+        # resampling can round by a sample either way; return exactly the input length
+        if len(wm_signal) > original_length:
+            wm_signal = wm_signal[:original_length]
+        elif len(wm_signal) < original_length:
+            wm_signal = np.pad(wm_signal, (0, original_length - len(wm_signal)))
+        return wm_signal
 
     def get_watermark(self, wm_signal, sample_rate, round=True, **_):
         change_rate = sample_rate != self.perth_net.hp.sample_rate

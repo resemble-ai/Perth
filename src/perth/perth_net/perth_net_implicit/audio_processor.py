@@ -47,7 +47,9 @@ class AudioProcessor(nn.Module):
         mag, phase = cx_to_magphase(self.hp, spec)
         return mag, phase
 
-    def magphase_to_signal(self, mag, phase):
+    def magphase_to_signal(self, mag, phase, length=None):
         spec = magphase_to_cx(self.hp, mag, phase)
-        signal = self.inv_spectrogram(spec)
+        # Without ``length`` the inverse STFT returns a whole number of hops, which is
+        # usually shorter than the input signal (issue #12).
+        signal = self.inv_spectrogram(spec, length=length)
         return signal
